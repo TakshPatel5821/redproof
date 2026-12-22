@@ -57,7 +57,7 @@ def main() -> int:
         # `stash create` records uncommitted work as a commit without touching anything.
         head = args.head or git(repo, "stash", "create").strip() or "HEAD"
         report = check(repo, args.base or guess_base(repo), head, command, args.setup, args.max_probes, args.jobs,
-                       tuple(args.ignore))
+                       tuple(args.ignore), args.first)
     except RuntimeError as problem:
         print(f"redproof: {problem}", file=sys.stderr)
         return 2
@@ -69,6 +69,9 @@ def main() -> int:
 
 def _shared(parser: argparse.ArgumentParser, max_probes: int) -> None:
     parser.add_argument("--test", metavar="COMMAND", help="how to run the tests (default: guessed)")
+    parser.add_argument("--first", metavar="COMMAND",
+                        help="a quicker command to try before the full one; {tests} becomes the changed test files, "
+                             "as in 'pytest -q {tests}'")
     parser.add_argument("--setup", metavar="COMMAND", help="run once in each temporary copy, such as a build step")
     parser.add_argument("--max-probes", type=int, default=max_probes, help=f"most pieces to undo (default: {max_probes})")
     parser.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
@@ -90,7 +93,7 @@ def audit_main(arguments: list[str]) -> int:
         if not command:
             raise RuntimeError("could not guess how to run the tests; pass --test")
         changes = audit(repo, args.head, command, args.last, args.match, setup=args.setup,
-                        max_probes=args.max_probes, jobs=args.jobs, ignore=tuple(args.ignore))
+                        max_probes=args.max_probes, jobs=args.jobs, ignore=tuple(args.ignore), first=args.first)
     except RuntimeError as problem:
         print(f"redproof: {problem}", file=sys.stderr)
         return 2

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import queue
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-from redproof.changes import File, Probe, changed_files, git, probes, same_program
+from redproof.changes import File, Probe, changed_files, git, is_runnable_test, probes, same_program
 
 LINKED = ["node_modules", "vendor/bundle"]  # installed packages that git ignores
 
@@ -52,6 +53,7 @@ class Copies:
 
     def __init__(self, repo: Path, head: str, command: str, setup: str | None, count: int):
         self.repo, self.head, self.command, self.setup = repo, head, command, setup
+        self.first: str | None = None  # a quick command to try before the full one
         self.timeout: float = 1800
         self.runs = 0
         self.folder = Path(tempfile.mkdtemp(prefix="redproof-"))
@@ -101,12 +103,34 @@ class Copies:
             self.free.put(copy)
 
     def test(self, edits: dict[str, str | None] | None = None, fail_fast: bool = True) -> Run:
-        command = self.command
-        if fail_fast and "pytest" in command:
-            command += " -x"
+        """Only the full command can say that nothing noticed. The quick one can say that something did."""
         with self._edited(edits or {}) as copy:
-            self.runs += 1
-            return self._execute(copy, command, self.timeout)
+            if self.first and fail_fast:
+                quick = self._run(copy, self.first, fail_fast)
+                if not quick.passed:
+                    return quick
+            return self._run(copy, self.command, fail_fast)
+
+    def _run(self, copy: Path, command: str, fail_fast: bool) -> Run:
+        self.runs += 1
+        return self._execute(copy, command + (" -x" if fail_fast and "pytest" in command else ""), self.timeout)
+
+    def use_first(self, command: str, files: list[str]) -> None:
+        """Adopt the quick command if it works on the unchanged code, without files that fail there.
+
+        A changed test may need a service that is not available here, and the full command may skip it.
+        """
+        def works(names: list[str]) -> bool:
+            return self._run(copy, command.replace("{tests}", " ".join(map(shlex.quote, names))), False).passed
+
+        if "{tests}" in command and not files:
+            return
+        with self._edited({}) as copy:
+            if not works(files):
+                files = [f for f in files if works([f])] if "{tests}" in command and len(files) > 1 else []
+                if not files:
+                    return
+        self.first = command.replace("{tests}", " ".join(map(shlex.quote, files)))
 
     def _execute(self, copy: Path, command: str, timeout: float) -> Run:
         env = dict(os.environ)
@@ -155,7 +179,8 @@ def _spread(items: list[Probe], limit: int) -> list[Probe]:
 
 
 def check(repo: Path, base: str, head: str, command: str, setup: str | None = None,
-          max_probes: int = 40, jobs: int = 2, ignore: tuple[str, ...] = ()) -> Report:
+          max_probes: int = 40, jobs: int = 2, ignore: tuple[str, ...] = (),
+          first: str | None = None) -> Report:
     started = time.monotonic()
     base = git(repo, "merge-base", base, head).strip()
     report = Report(base[:9], git(repo, "rev-parse", head).strip()[:9], command)
@@ -170,7 +195,7 @@ def check(repo: Path, base: str, head: str, command: str, setup: str | None = No
 
     with Copies(repo, head, command, setup, max(1, jobs)) as copies:
         try:
-            _investigate(report, copies, repo, base, head, sources, tests, max_probes, jobs)
+            _investigate(report, copies, repo, base, head, sources, tests, max_probes, jobs, first)
         finally:
             report.runs, report.seconds = copies.runs, time.monotonic() - started
     return report
@@ -183,7 +208,7 @@ def _flaky(report: Report) -> None:
 
 
 def _investigate(report: Report, copies: Copies, repo: Path, base: str, head: str,
-                 sources: list[File], tests: list[File], max_probes: int, jobs: int) -> None:
+                 sources: list[File], tests: list[File], max_probes: int, jobs: int, quick: str | None) -> None:
     pool = ThreadPoolExecutor(max(1, jobs))
     # Twice, because a flaky suite would make every later answer meaningless. The second run shares
     # the machine with the next checks, to expose tests that cannot run side by side.
@@ -196,6 +221,8 @@ def _investigate(report: Report, copies: Copies, repo: Path, base: str, head: st
             report.verdict = "broken"
             report.why = "The tests fail on this change as it stands.\n\n" + first.output[-1500:]
         return
+    if quick:
+        copies.use_first(quick, [f.path for f in tests if f.new is not None and is_runnable_test(f.path)])
     second = pool.submit(copies.test, fail_fast=False)
     new_tests = pool.submit(copies.test, {f.path: f.old for f in sources})
     # Old versions of tests that were edited or removed. Fixtures move with them.

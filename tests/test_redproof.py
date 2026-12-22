@@ -7,7 +7,7 @@ from redproof.__main__ import guess_command
 from redproof.audit import audit, summary
 from redproof.changes import COMMENT, DULL, is_test
 from redproof.report import _code, as_json, markdown
-from redproof.runner import _loaded
+from redproof.runner import Copies, _loaded
 
 OLD = "def price(n):\n    return n * 10\n"
 FIXED = "def price(n):\n    if n >= 10:\n        return n * 9\n    return n * 10\n"
@@ -150,6 +150,34 @@ def test_command_line_checks_uncommitted_work_and_leaves_it_alone(repo):
     assert (repo.path / "shop.py").read_text() == FIXED
     after = subprocess.run(["git", "status", "--porcelain"], cwd=repo.path, capture_output=True).stdout
     assert before == after
+
+
+def test_quick_command_runs_first_but_only_the_full_one_can_say_unnoticed(repo):
+    full = f'"{sys.executable}" -m pytest -q -p no:cacheprovider'
+    repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST, tests__test_far_dot_py="def test_ok():\n    pass\n")
+    repo.commit(shop_dot_py=FIXED + "\nRATE = 2\nSPARE = 3\n", tests__test_shop_dot_py=BULK,
+                tests__test_far_dot_py="import shop\ndef test_rate():\n    assert shop.RATE == 2\n")
+    # The quick command sees only one of the two test files, so it cannot notice RATE.
+    report = repo.check(full, first=full + " tests/test_shop.py")
+    assert lines(report.unnoticed) == [(7, "SPARE = 3")]
+    assert (6, "RATE = 2") in lines(report.noticed)
+    assert repo.check(full, first=full + " {tests}").verdict == "partly"
+    broken_quick = repo.check(full, first="false")  # ignored, or everything would look noticed
+    assert lines(broken_quick.unnoticed) == [(7, "SPARE = 3")]
+
+
+def test_quick_command_leaves_out_test_files_that_cannot_run_here(repo):
+    full = f'"{sys.executable}" -m pytest -q -p no:cacheprovider'
+    repo.commit(shop_dot_py=OLD, tests__unit__test_shop_dot_py=TEST)
+    repo.commit(shop_dot_py=FIXED, tests__unit__test_shop_dot_py=BULK, tests__live__test_api_dot_py="import missing_service\n")
+    seen = []
+    execute = Copies._execute
+    Copies._execute = lambda self, copy, command, timeout: seen.append(command) or execute(self, copy, command, timeout)
+    try:
+        assert repo.check(full + " tests/unit", first=full + " {tests}").verdict == "proven"
+    finally:
+        Copies._execute = execute
+    assert seen[-1].endswith("no:cacheprovider tests/unit/test_shop.py -x")
 
 
 @pytest.mark.parametrize("command, code, output, expected", [

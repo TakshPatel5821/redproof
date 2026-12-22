@@ -35,6 +35,12 @@ def is_test(path: str) -> bool:
     return any(part.lower() in TEST_DIRS for part in p.parts[:-1]) or any(fnmatch(p.name, n) for n in TEST_NAMES)
 
 
+def is_runnable_test(path: str) -> bool:
+    """A test file that can be handed to a test runner by name, unlike a fixture or helper."""
+    p = PurePosixPath(path)
+    return p.suffix in CODE and p.name != "conftest.py" and any(fnmatch(p.name, n) for n in TEST_NAMES)
+
+
 @dataclass(frozen=True)
 class File:
     path: str
