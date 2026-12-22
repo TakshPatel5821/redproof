@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "redproof"
+version = "0.1.0"
+description = "Undoes your change piece by piece and shows which parts no test notices"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+keywords = ["testing", "code-review", "ai-generated-code", "mutation-testing", "github-actions"]
+
+[project.scripts]
+redproof = "redproof.__main__:main"
+
+[tool.setuptools]
+packages = ["redproof"]

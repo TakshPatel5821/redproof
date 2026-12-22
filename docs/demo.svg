@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 404" width="720" height="404" role="img" aria-label="pytest passes, then redproof reports the change is not proven">
+<rect width="720" height="404" rx="10" fill="#0d1117"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f56"/>
+<circle cx="42" cy="20" r="6" fill="#ffbd2e"/>
+<circle cx="62" cy="20" r="6" fill="#27c93f"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" xml:space="preserve">
+<text x="22" y="60"><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">pytest</tspan></text>
+<text x="22" y="82"><tspan fill="#7ee787">..                                          [100%]</tspan></text>
+<text x="22" y="104"><tspan fill="#7ee787">2 passed</tspan><tspan fill="#8b949e">   &lt;- looks done</tspan></text>
+<text x="22" y="148"><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">redproof</tspan></text>
+<text x="22" y="192"><tspan fill="#ff7b72">● NOT PROVEN</tspan></text>
+<text x="22" y="214"><tspan fill="#e6edf3">  Every test still passes with the old code put back,</tspan></text>
+<text x="22" y="236"><tspan fill="#e6edf3">  so no test depends on this change.</tspan></text>
+<text x="22" y="280"><tspan fill="#ff7b72">  ✗ </tspan><tspan fill="#e6edf3">Do the tests fail without this change?   </tspan><tspan fill="#ff7b72">No</tspan></text>
+<text x="22" y="302"><tspan fill="#ff7b72">  ✗ </tspan><tspan fill="#e6edf3">Undo each piece: does a test notice?     </tspan><tspan fill="#ff7b72">0 of 1</tspan></text>
+<text x="22" y="346"><tspan fill="#8b949e">  No test noticed when this was undone:</tspan></text>
+<text x="22" y="368"><tspan fill="#e3b341">    shop.py:3  </tspan><tspan fill="#e6edf3">if coupon and coupon.upper() == &quot;HALF&quot;:</tspan></text>
+</g></svg>
