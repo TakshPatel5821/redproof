@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -130,8 +131,14 @@ class Copies:
             log.seek(0, os.SEEK_END)
             log.seek(max(0, log.tell() - 4000))
             output = log.read().decode(errors="replace")
-        loaded = not ("pytest" in command and code in (2, 3, 4, 5))
-        return Run(code == 0, time.monotonic() - start, output, loaded, timed_out)
+        return Run(code == 0, time.monotonic() - start, output, _loaded(command, code, output), timed_out)
+
+
+def _loaded(command: str, code: int, output: str) -> bool:
+    """Whether the tests got as far as running. Only pytest's exit codes tell the difference."""
+    if "pytest" not in command or code not in (2, 3, 4, 5):
+        return True
+    return re.search(r"\b\d+ failed\b", output) is not None  # stopping early in parallel also exits with 2
 
 
 def _write(target: Path, content: bytes | None) -> None:
@@ -148,11 +155,11 @@ def _spread(items: list[Probe], limit: int) -> list[Probe]:
 
 
 def check(repo: Path, base: str, head: str, command: str, setup: str | None = None,
-          max_probes: int = 40, jobs: int = 2) -> Report:
+          max_probes: int = 40, jobs: int = 2, ignore: tuple[str, ...] = ()) -> Report:
     started = time.monotonic()
     base = git(repo, "merge-base", base, head).strip()
     report = Report(base[:9], git(repo, "rev-parse", head).strip()[:9], command)
-    files = changed_files(repo, base, head)
+    files = changed_files(repo, base, head, ignore)
     sources = [f for f in files if not f.test and not (
         f.path.endswith(".py") and f.old is not None and f.new is not None and same_program(f.old, f.new))]
     tests = [f for f in files if f.test]
@@ -169,23 +176,36 @@ def check(repo: Path, base: str, head: str, command: str, setup: str | None = No
     return report
 
 
+def _flaky(report: Report) -> None:
+    report.verdict = "inconclusive"
+    report.why = ("The tests are not reliable: they passed once and failed once on the same code. "
+                  "If they share a port, a file or a database, try --jobs 1.")
+
+
 def _investigate(report: Report, copies: Copies, repo: Path, base: str, head: str,
                  sources: list[File], tests: list[File], max_probes: int, jobs: int) -> None:
-    # Twice, because a flaky suite would make every later answer meaningless.
-    first, second = copies.test(fail_fast=False), copies.test(fail_fast=False)
-    if not (first.passed and second.passed):
-        flaky = first.passed != second.passed
-        report.verdict = "inconclusive" if flaky else "broken"
-        report.why = ("The tests are flaky: they passed once and failed once on the same code." if flaky
-                      else "The tests fail on this change as it stands.\n\n" + first.output[-1500:])
+    pool = ThreadPoolExecutor(max(1, jobs))
+    # Twice, because a flaky suite would make every later answer meaningless. The second run shares
+    # the machine with the next checks, to expose tests that cannot run side by side.
+    first = copies.test(fail_fast=False)
+    copies.timeout = max(30.0, 10 * first.seconds)
+    if not first.passed:
+        if copies.test(fail_fast=False).passed:
+            _flaky(report)
+        else:
+            report.verdict = "broken"
+            report.why = "The tests fail on this change as it stands.\n\n" + first.output[-1500:]
         return
-    copies.timeout = max(30.0, 10 * max(first.seconds, second.seconds))
-
-    old_code = {f.path: f.old for f in sources}
-    report.new_tests_on_old_code = copies.test(old_code)
+    second = pool.submit(copies.test, fail_fast=False)
+    new_tests = pool.submit(copies.test, {f.path: f.old for f in sources})
     # Old versions of tests that were edited or removed. Fixtures move with them.
-    if earlier := {f.path: f.old for f in tests if f.old is not None}:
-        report.old_tests_on_new_code = copies.test(earlier)
+    earlier = {f.path: f.old for f in tests if f.old is not None}
+    old_tests = pool.submit(copies.test, earlier) if earlier else None
+    if not second.result().passed:
+        _flaky(report)
+        return
+    report.new_tests_on_old_code = new_tests.result()
+    report.old_tests_on_new_code = old_tests.result() if old_tests else None
 
     if report.new_tests_on_old_code.passed:
         # Is that because the tests are weak, or because they never use this code at all?
@@ -200,8 +220,7 @@ def _investigate(report: Report, copies: Copies, repo: Path, base: str, head: st
     found = [probe for f in sources for probe in probes(repo, base, head, f)]
     chosen = _spread(found, max_probes)
     report.skipped = len(found) - len(chosen)
-    with ThreadPoolExecutor(max(1, jobs)) as pool:
-        results = list(pool.map(lambda p: copies.test({p.path: p.content}), chosen))
+    results = list(pool.map(lambda p: copies.test({p.path: p.content}), chosen))
     for probe, run in zip(chosen, results):
         (report.unnoticed if run.passed else report.noticed).append(probe)
 

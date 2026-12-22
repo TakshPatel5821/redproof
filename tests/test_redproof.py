@@ -4,8 +4,10 @@ import sys
 import pytest
 
 from redproof.__main__ import guess_command
+from redproof.audit import audit, summary
 from redproof.changes import COMMENT, DULL, is_test
 from redproof.report import _code, as_json, markdown
+from redproof.runner import _loaded
 
 OLD = "def price(n):\n    return n * 10\n"
 FIXED = "def price(n):\n    if n >= 10:\n        return n * 9\n    return n * 10\n"
@@ -148,6 +150,25 @@ def test_command_line_checks_uncommitted_work_and_leaves_it_alone(repo):
     assert (repo.path / "shop.py").read_text() == FIXED
     after = subprocess.run(["git", "status", "--porcelain"], cwd=repo.path, capture_output=True).stdout
     assert before == after
+
+
+@pytest.mark.parametrize("command, code, output, expected", [
+    ("pytest", 1, "1 failed", True), ("pytest", 2, "1 error in 0.1s", False), ("npm test", 2, "", True),
+    ("pytest -n 4", 2, "1 failed, 30 passed in 2s", True)])
+def test_failing_is_told_apart_from_not_starting(command, code, output, expected):
+    assert _loaded(command, code, output) is expected
+
+
+def test_audit_checks_each_recent_change(repo):
+    repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST)
+    repo.commit(shop_dot_py=FIXED, tests__test_shop_dot_py=BULK)       # tested
+    repo.commit(shop_dot_py=FIXED + "\nRATE = 2\n")                    # not tested
+    repo.commit(gen__client_dot_py="A = 1\n", README_dot_md="hello")   # generated code and docs only
+    changes = audit(repo.path, "HEAD", f'"{sys.executable}" -m pytest -q', last=3, ignore=("gen/*",), jobs=1)
+    assert [c.report.verdict for c in changes] == ["nothing", "unproven", "proven"]
+    text = summary(changes)
+    assert "2 changes checked" in text and "shop.py:6" in text and "RATE = 2" in text
+    assert audit(repo.path, "HEAD", "true", match="nothing like this") == []
 
 
 @pytest.mark.parametrize("path, expected", [

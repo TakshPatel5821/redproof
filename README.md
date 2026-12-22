@@ -45,6 +45,16 @@ redproof --test "pytest -q"
 This checks your uncommitted work against the main branch. Run `git add` on new files first.
 Coding agents can run it too: ask yours to keep going until `redproof --strict` passes.
 
+## Use it on a whole repository
+
+```bash
+redproof audit --last 20 --match '^fix' --test "pytest -q"
+```
+
+This goes back through the most recent fixes and lists the ones that could be undone without any test noticing.
+`--ignore 'src/generated/*'` skips generated code. It runs the project's own tests many times, so check code you
+trust, or use a container.
+
 ## What it checks
 
 | Check | What it catches |

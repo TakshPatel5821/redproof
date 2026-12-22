@@ -52,12 +52,14 @@ class Probe:
     content: str | None
 
 
-def changed_files(repo: Path, base: str, head: str) -> list[File]:
+def changed_files(repo: Path, base: str, head: str, ignore: tuple[str, ...] = ()) -> list[File]:
     """Changed code files, and everything changed under a test path (fixtures count as tests)."""
     fields = git(repo, "diff", "--name-status", "--no-renames", "-z", base, head).split("\0")[:-1]
     files = []
     for status, path in zip(fields[::2], fields[1::2]):
         test = is_test(path)
+        if any(fnmatch(path, pattern) for pattern in ignore):
+            continue
         if status not in "AMD" or not (test or PurePosixPath(path).suffix in CODE):
             continue
         files.append(File(path, None if status == "A" else git(repo, "show", f"{base}:{path}"),
