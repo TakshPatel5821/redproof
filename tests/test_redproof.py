@@ -28,6 +28,14 @@ def test_a_tested_change_is_proven(repo):
     assert "🟢" in markdown(report)
 
 
+def test_another_branch_can_be_checked_by_name(repo):
+    repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST)
+    repo.git("checkout", "-qb", "bulk-price")
+    repo.commit(shop_dot_py=FIXED, tests__test_shop_dot_py=BULK)
+    repo.git("checkout", "-q", "main")
+    assert repo.check(base="main", head="bulk-price").verdict == "proven"
+
+
 def test_a_new_test_that_ignores_the_change_proves_nothing(repo):
     repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST)
     repo.commit(shop_dot_py=FIXED, tests__test_shop_dot_py=TEST + "\ndef test_two():\n    assert price(2) == 20\n")

@@ -26,8 +26,8 @@ class Repo:
         self.git("add", "-A")
         self.git("commit", "-qm", "x")
 
-    def check(self, command=f'"{sys.executable}" -m pytest -q -p no:cacheprovider', base="HEAD~1", **options):
-        return check(self.path, base, "HEAD", command, **options)
+    def check(self, command=f'"{sys.executable}" -m pytest -q -p no:cacheprovider', base="HEAD~1", head="HEAD", **options):
+        return check(self.path, base, head, command, **options)
 
 
 @pytest.fixture

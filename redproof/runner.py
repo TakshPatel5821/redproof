@@ -183,7 +183,8 @@ def check(repo: Path, base: str, head: str, command: str, setup: str | None = No
           first: str | None = None) -> Report:
     started = time.monotonic()
     base = git(repo, "merge-base", base, head).strip()
-    report = Report(base[:9], git(repo, "rev-parse", head).strip()[:9], command)
+    head = git(repo, "rev-parse", "--verify", f"{head}^{{commit}}").strip()  # the copies do not have local branches
+    report = Report(base[:9], head[:9], command)
     files = changed_files(repo, base, head, ignore)
     sources = [f for f in files if not f.test and not (
         f.path.endswith(".py") and f.old is not None and f.new is not None and same_program(f.old, f.new))]
