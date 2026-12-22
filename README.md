@@ -33,7 +33,7 @@ jobs:
           test: pytest -q
 ```
 
-It leaves one comment and keeps it up to date. It never blocks a merge unless you set `strict: true`.
+It leaves one comment and keeps it up to date ([see a live example](https://github.com/TakshPatel5821/redproof/pull/1)). It never blocks a merge unless you set `strict: true`.
 
 ## Use it before you commit
 
