@@ -95,8 +95,9 @@ These are small Python programs, and the scenarios are the ones Redproof is desi
 not how often real pull requests have these problems. The other 17 programs with test data did not have the right
 mix of passing and failing cases to build all three. Reproduce it with [bench/quixbugs.py](bench/quixbugs.py).
 
-**On my own code.** One of my projects uses AI to write cover letters, with a guard against invented facts. The
-guard had its own tests. Redproof showed that it could be disconnected from the app with every test still green:
+**On my own code.** An early version of [Auto-Apply-AI](https://github.com/TakshPatel5821/Auto-Apply-AI) used
+AI to write cover letters, with a guard against invented facts. The guard had its own tests. Redproof showed that it
+could be disconnected from the app with every test still green. (That code has since been replaced.)
 
 ```
 ❌ Undo each piece: does a test notice?  11 of 20 noticed
