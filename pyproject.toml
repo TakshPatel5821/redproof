@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "redproof"
-version = "0.1.0"
+version = "0.2.0"
 description = "Undoes your change piece by piece and shows which parts no test notices"
 readme = "README.md"
 license = { file = "LICENSE" }

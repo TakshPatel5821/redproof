@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from redproof.audit import audit, audit_json, summary
-from redproof.changes import git
+from redproof.changes import CODE, git
 from redproof.report import as_json, markdown, plain
 from redproof.runner import check
 
@@ -37,6 +37,23 @@ def guess_base(repo: Path) -> str:
     raise RuntimeError("no main branch found; pass --base")
 
 
+def _where(test: str | None) -> tuple[Path, str, str]:
+    """(repository, folder inside it to run the tests from, test command)"""
+    here = Path.cwd()
+    repo = Path(git(here, "rev-parse", "--show-toplevel").strip())
+    folder = git(here, "rev-parse", "--show-prefix").strip().rstrip("/")
+    if command := test or guess_command(here):
+        return repo, folder, command
+    if command := guess_command(repo):
+        return repo, "", command
+    raise RuntimeError("could not guess how to run the tests; pass --test")
+
+
+def _unknown_code(repo: Path) -> list[str]:
+    names = git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+    return [name for name in names if Path(name).suffix in CODE]
+
+
 def main() -> int:
     if sys.argv[1:2] == ["audit"]:
         return audit_main(sys.argv[2:])
@@ -50,14 +67,14 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="exit 1 unless the change is fully proven")
     args = parser.parse_args()
     try:
-        repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-        command = args.test or guess_command(repo)
-        if not command:
-            raise RuntimeError("could not guess how to run the tests; pass --test")
+        repo, folder, command = _where(args.test)
         # `stash create` records uncommitted work as a commit without touching anything.
         head = args.head or git(repo, "stash", "create").strip() or "HEAD"
         report = check(repo, args.base or guess_base(repo), head, command, args.setup, args.max_probes, args.jobs,
-                       tuple(args.ignore), args.first)
+                       tuple(args.ignore), args.first, folder)
+        if not args.head and (unknown := _unknown_code(repo)):
+            report.notes.append(f"Left out, because git does not know these files yet: {', '.join(unknown[:5])}"
+                                f"{' ...' if len(unknown) > 5 else ''}. Run `git add` on them first.")
     except RuntimeError as problem:
         print(f"redproof: {problem}", file=sys.stderr)
         return 2
@@ -88,12 +105,10 @@ def audit_main(arguments: list[str]) -> int:
     _shared(parser, max_probes=15)
     args = parser.parse_args(arguments)
     try:
-        repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-        command = args.test or guess_command(repo)
-        if not command:
-            raise RuntimeError("could not guess how to run the tests; pass --test")
+        repo, folder, command = _where(args.test)
         changes = audit(repo, args.head, command, args.last, args.match, setup=args.setup,
-                        max_probes=args.max_probes, jobs=args.jobs, ignore=tuple(args.ignore), first=args.first)
+                        max_probes=args.max_probes, jobs=args.jobs, ignore=tuple(args.ignore), first=args.first,
+                        folder=folder)
     except RuntimeError as problem:
         print(f"redproof: {problem}", file=sys.stderr)
         return 2
