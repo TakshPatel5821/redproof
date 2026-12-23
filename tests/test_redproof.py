@@ -260,6 +260,13 @@ def test_probe_limit_is_reported(repo):
     assert len(report.unnoticed) == 2 and report.skipped == 4
 
 
+def test_proven_says_when_parts_were_left_out(repo):
+    repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST)
+    repo.commit(shop_dot_py=FIXED, tests__test_shop_dot_py=BULK)
+    report = repo.check(max_probes=1)
+    assert report.verdict == "proven" and "Parts not checked: 1." in report.why
+
+
 def test_command_line_checks_uncommitted_work_and_leaves_it_alone(repo):
     repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST)
     (repo.path / "shop.py").write_text(FIXED)

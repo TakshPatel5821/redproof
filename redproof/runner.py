@@ -280,11 +280,12 @@ def _undo(copies: Copies, probe: Probe) -> str:
 def _undo_all(report: Report, copies: Copies, pool: ThreadPoolExecutor, found: list[Probe], max_probes: int) -> None:
     """Whole functions and branches first. If nobody notices that one is gone, its inside needs no checking."""
     answers: list[tuple[Probe, str]] = []
+    blocks, details = [p for p in found if p.block], [p for p in found if not p.block]
     left = max_probes
-    for group in ([p for p in found if p.block], [p for p in found if not p.block]):
+    for group, limit in ((blocks, max_probes * 2 // 3 if details else max_probes), (details, max_probes)):
         dead = [p for p, answer in answers if answer == "unnoticed" and p.block]
         group = [p for p in group if not _inside(p, dead)]
-        chosen = _spread(group, left)
+        chosen = _spread(group, min(left, limit))
         left -= len(chosen)
         report.skipped += len(group) - len(chosen)
         answers += zip(chosen, pool.map(lambda p: _undo(copies, p), chosen))
@@ -368,3 +369,5 @@ def _investigate(report: Report, copies: Copies, repo: Path, base: str, head: st
     else:
         report.verdict = "proven"
         report.why = "The tests fail without this change, and they notice every part that was checked."
+        if report.skipped:
+            report.why += f" Parts not checked: {report.skipped}. Raise --max-probes to include them."
