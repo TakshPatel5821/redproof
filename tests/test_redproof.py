@@ -209,6 +209,7 @@ def test_audit_checks_each_recent_change(repo):
 
 @pytest.mark.parametrize("path, expected", [
     ("tests/helpers/data.json", True), ("src/a.test.ts", True), ("pkg/a_test.go", True), ("test_a.py", True),
+    ("e2e/test_login.py", True),
     ("src/contest.py", False), ("src/latest/a.py", False)])
 def test_test_files_are_recognised(path, expected):
     assert is_test(path) is expected

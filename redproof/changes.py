@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
-TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing"}
+TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
 TEST_NAMES = ["test_*", "*_test.*", "*.test.*", "*.spec.*", "*_spec.*", "*Test.*", "*Tests.*", "conftest.py"]
 CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".rb", ".php",
         ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".swift", ".scala", ".vue", ".svelte", ".ex", ".exs"}
