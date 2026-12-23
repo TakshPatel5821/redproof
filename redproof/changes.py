@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 
 from redproof.scan import Edit, Piece, apply, scan, swap_tests, without_comments
 
-TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
+TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e", "cypress"}
 TEST_NAMES = ["test_*", "*_test.*", "*.test.*", "*.spec.*", "*_spec.*", "*Test.*", "*Tests.*", "conftest.py"]
 DOCS = re.compile(r".*\.(md|rst|txt|png|jpe?g|gif|svg|ico|pdf)$|(.*/)?(LICENSE|\.gitignore|[^/]*lock[^/]*)$", re.I)
 CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".rb", ".php",
