@@ -146,6 +146,15 @@ def test_comment_and_layout_changes_in_javascript_are_nothing_to_prove(repo):
     assert repo.check("sh tests/run.sh").verdict == "unproven"
 
 
+def test_logging_over_several_lines_is_nothing_to_prove(repo):
+    code = "function a() {\n  go();\nLOG}\n"
+    repo.commit(app_dot_js=code.replace("LOG", ""), tests__run_dot_sh="grep -q go app.js\n")
+    repo.commit(app_dot_js=code.replace("LOG", "  await Logger.warn('x',\n    `y ${z}`,\n  );\n"))
+    assert repo.check("sh tests/run.sh").verdict == "nothing"
+    repo.commit(app_dot_js=code.replace("LOG", ""))
+    assert repo.check("sh tests/run.sh").verdict == "nothing"
+
+
 def test_files_that_are_not_code_are_named(repo):
     repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST, q_dot_sql="select 1;\n")
     repo.commit(q_dot_sql="select 2;\n", README_dot_md="hello")

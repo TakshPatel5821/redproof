@@ -17,7 +17,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install pytest -e . && python -m pytest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pip install pytest pytest-xdist -e . && python -m pytest -n auto
+        env:
+          ALL_LANGUAGES: "1"  # fail, rather than skip, if Node, Go or Rust is missing
   redproof:  # Redproof checks its own pull requests
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -28,5 +33,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install pytest -e .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pip install pytest pytest-xdist -e .
       - uses: ./
+        with:
+          test: python -m pytest -q -n auto
+          max-probes: 20

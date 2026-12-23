@@ -11,6 +11,9 @@ inputs:
   setup:
     description: Command to run once in each temporary copy, such as a build step.
     default: ""
+  working-directory:
+    description: Folder to run the tests from, for a project inside a larger repository.
+    default: "."
   max-probes:
     description: Most pieces of the change to undo.
     default: "40"
@@ -26,6 +29,7 @@ runs:
     # Runs the project's own code, so this step gets no token. Inputs go through the
     # environment, never into the script text, so they cannot inject shell commands.
     - shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
         TEST: ${{ inputs.test }}
         FIRST: ${{ inputs.first }}

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
-from redproof.scan import Edit, apply, scan, swap_tests, without_comments
+from redproof.scan import Edit, Piece, apply, scan, swap_tests, without_comments
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
 TEST_NAMES = ["test_*", "*_test.*", "*.test.*", "*.spec.*", "*_spec.*", "*Test.*", "*Tests.*", "conftest.py"]
@@ -119,11 +119,22 @@ def old_tests(file: File) -> str | None:
     return content if content != file.new else None
 
 
+def _quiet(path: str, text: str) -> set[int]:
+    """Lines with only imports, types, comments, or a logging call that spans several lines."""
+    if not (found := scan(path, text)):
+        return set()
+    logging = (range(p.line, p.line + text.count("\n", p.start, p.end) + 1) for p in found.pieces if _is_logging(p, text))
+    return found.quiet.union(*logging)
+
+
+def _is_logging(piece: Piece, text: str) -> bool:
+    return not piece.header and not piece.label and bool(DULL.match(" ".join(text[piece.start:piece.end].split())))
+
+
 def hunks(repo: Path, base: str, head: str, file: File) -> list[Hunk]:
     """The parts of a file that changed, without the ones no test should be expected to notice."""
     lines, old = (file.new or "").splitlines(keepends=True), (file.old or "").splitlines(keepends=True)
-    scans = scan(file.path, file.old or ""), scan(file.path, file.new or "")
-    quiet_old, quiet = (found.quiet if found else set() for found in scans)
+    quiet_old, quiet = _quiet(file.path, file.old or ""), _quiet(file.path, file.new or "")
     found = []
 
     def dull(number: int, line: str, hushed: set[int]) -> bool:
@@ -202,7 +213,7 @@ def probes(repo: Path, base: str, head: str, file: File) -> list[Probe]:
                        file.new, p.undone, p.crash, (p.start, p.end), block=bool(p.header))
                  for p in (scanned.pieces if scanned else [])
                  if p.line in added and p.line not in seen
-                 and (p.header or p.label or not DULL.match(" ".join(file.new[p.start:p.end].split())))]
+                 and not _is_logging(p, file.new)]
     for hunk, probe in additions:
         if not any(hunk.at <= p.line < hunk.at + len(hunk.now) for p in finer):
             finer.append(probe)

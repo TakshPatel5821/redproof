@@ -1,4 +1,5 @@
 """Checks with real toolchains. Each is skipped where its language is not installed."""
+import os
 import re
 import shutil
 import subprocess
@@ -15,12 +16,13 @@ def codes(probes):
 
 
 def need(tool, version=None):
+    skip = pytest.fail if os.environ.get("ALL_LANGUAGES") else pytest.skip
     if not shutil.which(tool):
-        pytest.skip(f"{tool} is not installed")
+        skip(f"{tool} is not installed")
     if version:
         found = subprocess.run([tool, "--version"], capture_output=True, text=True).stdout
         if tuple(map(int, re.findall(r"\d+", found)[:2])) < version:
-            pytest.skip(f"{tool} is too old")
+            skip(f"{tool} is too old")
 
 
 JS_TEST = "import test from 'node:test';\nimport assert from 'node:assert';\nimport * as shop from '../shop.js';\n"
