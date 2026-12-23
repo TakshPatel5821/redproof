@@ -164,11 +164,7 @@ def hunks(repo: Path, base: str, head: str, file: File) -> list[Hunk]:
 
 def is_trivial(repo: Path, base: str, head: str, file: File) -> bool:
     """Whether nothing changed that a test could notice."""
-    if file.new is None:
-        return False
-    if file.python:
-        return file.old is not None and same_program(file.old, file.new)
-    return not hunks(repo, base, head, file)
+    return file.new is not None and not hunks(repo, base, head, file)
 
 
 def probes(repo: Path, base: str, head: str, file: File) -> list[Probe]:

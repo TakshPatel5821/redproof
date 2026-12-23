@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 
@@ -194,6 +195,22 @@ def test_runs_from_a_folder_inside_the_repository(repo):
     done = run_in(repo.path / "api", "--strict", "--base", "HEAD~1", "--test", f'"{sys.executable}" -m pytest -q tests',
                   "--first", f'"{sys.executable}" -m pytest -q {{tests}}')
     assert done.returncode == 0 and "PROVEN" in done.stdout, done.stdout + done.stderr
+
+
+def test_audit_from_the_command_line(repo, tmp_path):
+    repo.commit(shop_dot_py=OLD, tests__test_shop_dot_py=TEST)
+    repo.commit(shop_dot_py=FIXED, tests__test_shop_dot_py=BULK)
+    done = run_in(repo.path, "audit", "--test", f'"{sys.executable}" -m pytest -q', "--json", str(tmp_path / "out.json"))
+    assert done.returncode == 0 and "1 changes checked" in done.stdout, done.stderr
+    # The first commit has nothing before it to compare with.
+    assert [c["report"]["verdict"] for c in json.loads((tmp_path / "out.json").read_text())] == ["proven", "inconclusive"]
+
+
+def test_problems_are_reported_without_a_traceback(repo):
+    repo.commit(shop_dot_py=OLD)
+    for arguments in (["--base", "nope"], ["audit", "--head", "nope"]):
+        done = run_in(repo.path, *arguments, "--test", "true")
+        assert done.returncode == 2 and done.stderr.startswith("redproof: ") and "Traceback" not in done.stderr
 
 
 def test_new_files_git_does_not_know_are_pointed_out(repo):

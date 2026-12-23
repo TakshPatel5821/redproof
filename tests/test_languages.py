@@ -240,7 +240,7 @@ def test_a_language_without_finer_detail_is_never_called_proven_on_a_big_block(r
     repo.commit(run_dot_sh="grep -q 'def refund' shop.rb\n", README_dot_md="x")
     repo.commit(shop_dot_rb="def refund(n)\n  -n\nend\n\ndef tax(n)\n  n * 0.2\nend\n")
     report = repo.check("sh run.sh")
-    assert report.verdict == "partly" and [p.big for p in report.unclear] == [True]
+    assert report.verdict == "partly" and [p.big for p in report.unclear] == [True] and "piece by piece" in report.why
     assert "cannot tell which lines" in markdown(report) and "cannot tell which lines" in plain(report)
 
 
@@ -280,11 +280,24 @@ def test_go_return_values(signature, zero):
 
 @pytest.mark.parametrize("line, shown", [
     ("if (!id) return Reply.json({ error: 'x' }, { status: 4 });", ["(condition) !id", "if (!id) return Reply.json({ error: 'x' }, { status: 4 });"]),
+    ("for (const x of y) if (x)\n    go(x);", ["(condition) x", "for (const x of y) if (x)\n    go(x);"]),
+    ("switch (id) { case 1: go(1); break; default: end(); }", ["break;", "end();", "go(1);"]),
     ("if (id) list.forEach((x) => { go(x); });", ["(condition) id", "go(x);"]), ("else { go(1); }", ["go(1);"])])
 def test_javascript_branches_without_braces(line, shown):
     code = f"function z(id) {{\n  if (a)\n    b();\n  {line}\n}}\n"
     found = [p for p in scan("a.js", code).pieces if p.line == 4]
     assert sorted(p.label or code[p.start:p.end].strip() for p in found) == sorted(shown)
+
+
+def test_code_without_a_final_line_break():
+    assert [p.line for p in scan("a.js", "go(1);\nend(2)").pieces] == [1, 2]
+
+
+def test_a_zero_is_not_replaced_by_the_same_zero():
+    """Taking `return 0` back to the default value would change nothing, so the program stops there instead."""
+    code = "fn f(n: u32) -> u32 {\n    go();\n    let z = 0;\n    if n > 1 { return n; }\n    return 0;\n}\n"
+    same = [code[p.start:p.end].strip() for p in scan("a.rs", code).pieces if p.undone == p.crash]
+    assert same == ["let z = 0;", "return 0;"]
 
 
 def test_unbalanced_code_is_left_alone():
