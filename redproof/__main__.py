@@ -7,7 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-from redproof.changes import git
+from redproof.audit import audit, audit_json, summary
+from redproof.changes import CODE, git
 from redproof.report import as_json, markdown, plain
 from redproof.runner import check
 
@@ -36,26 +37,44 @@ def guess_base(repo: Path) -> str:
     raise RuntimeError("no main branch found; pass --base")
 
 
+def _where(test: str | None) -> tuple[Path, str, str]:
+    """(repository, folder inside it to run the tests from, test command)"""
+    here = Path.cwd()
+    repo = Path(git(here, "rev-parse", "--show-toplevel").strip())
+    folder = git(here, "rev-parse", "--show-prefix").strip().rstrip("/")
+    if command := test or guess_command(here):
+        return repo, folder, command
+    if command := guess_command(repo):
+        return repo, "", command
+    raise RuntimeError("could not guess how to run the tests; pass --test")
+
+
+def _unknown_code(repo: Path) -> list[str]:
+    names = git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+    return [name for name in names if Path(name).suffix in CODE]
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="redproof", description=__doc__)
+    if sys.argv[1:2] == ["audit"]:
+        return audit_main(sys.argv[2:])
+    parser = argparse.ArgumentParser(prog="redproof", description=__doc__,
+                                     epilog="To check a repository's recent history: redproof audit --help")
     parser.add_argument("--base", help="what to compare with (default: the main branch)")
     parser.add_argument("--head", help="the change (default: your working tree, except untracked files)")
-    parser.add_argument("--test", metavar="COMMAND", help="how to run the tests (default: guessed)")
-    parser.add_argument("--setup", metavar="COMMAND", help="run once in each temporary copy, such as a build step")
-    parser.add_argument("--max-probes", type=int, default=40, help="most pieces to undo (default: 40)")
-    parser.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
+    _shared(parser, max_probes=40)
     parser.add_argument("--format", choices=["text", "markdown", "json"], default="text")
     parser.add_argument("--output", type=Path, help="also write the markdown report to this file")
     parser.add_argument("--strict", action="store_true", help="exit 1 unless the change is fully proven")
     args = parser.parse_args()
     try:
-        repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-        command = args.test or guess_command(repo)
-        if not command:
-            raise RuntimeError("could not guess how to run the tests; pass --test")
+        repo, folder, command = _where(args.test)
         # `stash create` records uncommitted work as a commit without touching anything.
         head = args.head or git(repo, "stash", "create").strip() or "HEAD"
-        report = check(repo, args.base or guess_base(repo), head, command, args.setup, args.max_probes, args.jobs)
+        report = check(repo, args.base or guess_base(repo), head, command, args.setup, args.max_probes, args.jobs,
+                       tuple(args.ignore), args.first, folder)
+        if not args.head and (unknown := _unknown_code(repo)):
+            report.notes.append(f"Left out, because git does not know these files yet: {', '.join(unknown[:5])}"
+                                f"{' ...' if len(unknown) > 5 else ''}. Run `git add` on them first.")
     except RuntimeError as problem:
         print(f"redproof: {problem}", file=sys.stderr)
         return 2
@@ -63,6 +82,40 @@ def main() -> int:
     if args.output:
         args.output.write_text(markdown(report), encoding="utf-8")
     return int(args.strict and report.verdict not in ("proven", "nothing"))
+
+
+def _shared(parser: argparse.ArgumentParser, max_probes: int) -> None:
+    parser.add_argument("--test", metavar="COMMAND", help="how to run the tests (default: guessed)")
+    parser.add_argument("--first", metavar="COMMAND",
+                        help="a quicker command to try before the full one; {tests} becomes the changed test files, "
+                             "as in 'pytest -q {tests}'")
+    parser.add_argument("--setup", metavar="COMMAND", help="run once in each temporary copy, such as a build step")
+    parser.add_argument("--max-probes", type=int, default=max_probes, help=f"most pieces to undo (default: {max_probes})")
+    parser.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
+    parser.add_argument("--ignore", metavar="PATTERN", action="append", default=[],
+                        help="skip files that match, such as 'src/generated/*' (repeatable)")
+
+
+def audit_main(arguments: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="redproof audit", description="Check a repository's recent changes, one by one.")
+    parser.add_argument("--head", default="HEAD", help="newest change to look at (default: HEAD)")
+    parser.add_argument("--last", type=int, default=20, help="how many changes to check (default: 20)")
+    parser.add_argument("--match", metavar="REGEX", help="only changes whose title matches, such as '^fix'")
+    parser.add_argument("--json", type=Path, metavar="FILE", help="also save every result to this file")
+    _shared(parser, max_probes=15)
+    args = parser.parse_args(arguments)
+    try:
+        repo, folder, command = _where(args.test)
+        changes = audit(repo, args.head, command, args.last, args.match, setup=args.setup,
+                        max_probes=args.max_probes, jobs=args.jobs, ignore=tuple(args.ignore), first=args.first,
+                        folder=folder)
+    except RuntimeError as problem:
+        print(f"redproof: {problem}", file=sys.stderr)
+        return 2
+    print(summary(changes), end="")
+    if args.json:
+        args.json.write_text(audit_json(changes), encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":

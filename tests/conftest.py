@@ -14,8 +14,9 @@ class Repo:
         self.git("init", "-q", "-b", "main")
 
     def git(self, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
-                       cwd=self.path, check=True, capture_output=True)
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.path, check=True, capture_output=True, text=True)
+        return done.stdout
 
     def commit(self, **files):
         """File names use __ for / and _dot_ for a dot. None deletes the file."""
@@ -26,8 +27,8 @@ class Repo:
         self.git("add", "-A")
         self.git("commit", "-qm", "x")
 
-    def check(self, command=f'"{sys.executable}" -m pytest -q -p no:cacheprovider', base="HEAD~1", **options):
-        return check(self.path, base, "HEAD", command, **options)
+    def check(self, command=f'"{sys.executable}" -m pytest -q -p no:cacheprovider', base="HEAD~1", head="HEAD", **options):
+        return check(self.path, base, head, command, **options)
 
 
 @pytest.fixture

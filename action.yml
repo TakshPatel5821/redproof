@@ -5,9 +5,15 @@ inputs:
   test:
     description: Command that runs your tests. Guessed if left out.
     default: ""
+  first:
+    description: A quicker command to try before the full one. {tests} becomes the changed test files.
+    default: ""
   setup:
     description: Command to run once in each temporary copy, such as a build step.
     default: ""
+  working-directory:
+    description: Folder to run the tests from, for a project inside a larger repository.
+    default: "."
   max-probes:
     description: Most pieces of the change to undo.
     default: "40"
@@ -23,8 +29,10 @@ runs:
     # Runs the project's own code, so this step gets no token. Inputs go through the
     # environment, never into the script text, so they cannot inject shell commands.
     - shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
         TEST: ${{ inputs.test }}
+        FIRST: ${{ inputs.first }}
         SETUP: ${{ inputs.setup }}
         MAX_PROBES: ${{ inputs.max-probes }}
         BASE: ${{ github.event.pull_request.base.sha }}
@@ -33,6 +41,7 @@ runs:
       run: |
         args=(--base "$BASE" --head "$HEAD_SHA" --max-probes "$MAX_PROBES" --output "$RUNNER_TEMP/redproof.md" --format json)
         [ -n "$TEST" ] && args+=(--test "$TEST")
+        [ -n "$FIRST" ] && args+=(--first "$FIRST")
         [ -n "$SETUP" ] && args+=(--setup "$SETUP")
         python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from redproof.__main__ import main; sys.exit(main())' \
           "$ACTION" "${args[@]}" > "$RUNNER_TEMP/redproof.json"
