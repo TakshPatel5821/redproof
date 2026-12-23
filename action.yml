@@ -1,4 +1,4 @@
-name: Redproof
+name: Redproof Test Check
 description: Undoes a pull request piece by piece and reports what no test notices. No AI, no API key.
 branding: {icon: rewind, color: red}
 inputs:

@@ -121,6 +121,9 @@ src/lib/automation/resume-tailor.ts:54  const h1 = await findHallucinations(tail
 - **Mutation testing** is the closest relative. It makes small artificial edits, and some tools can limit them to
   changed lines. Redproof starts from the one edit you know is meaningful, the real old code. It also runs your old
   tests on the new code, which catches weakened tests, and it works with whatever command runs your tests.
+- **Other tools that put the old code back,** such as
+  [delivery-verifier](https://github.com/clean99/delivery-verifier), check the change as a whole. Redproof also goes
+  piece by piece, so it can name the untested lines inside a change that is otherwise tested.
 - **AI reviewers** give an opinion about the code. Redproof gives a result from running it. They work well together.
 
 ## Try the demo
@@ -130,6 +133,11 @@ git clone https://github.com/TakshPatel5821/redproof && cd redproof
 pip install pytest
 sh examples/demo.sh
 ```
+
+## Help wanted
+
+Did Redproof give a wrong answer? [Tell me](https://github.com/TakshPatel5821/redproof/issues/new/choose). That is the
+most useful thing you can do. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is laid out.
 
 ## License
 

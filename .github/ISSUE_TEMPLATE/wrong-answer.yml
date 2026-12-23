@@ -1,0 +1,21 @@
+name: Wrong answer
+description: Redproof said proven, not proven or something else, and you disagree.
+labels: [bug]
+body:
+  - type: textarea
+    id: change
+    attributes:
+      label: The change
+      description: A link to the pull request or commit, or a small example of the code before and after, with its tests.
+    validations: {required: true}
+  - type: textarea
+    id: output
+    attributes:
+      label: What Redproof said
+      description: The command and its output, or a link to its comment.
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: What it should have said
+    validations: {required: true}

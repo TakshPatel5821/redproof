@@ -1,0 +1,8 @@
+name: Idea or question
+description: A language, a feature, or something that was confusing.
+body:
+  - type: textarea
+    id: text
+    attributes:
+      label: What would help you?
+    validations: {required: true}
