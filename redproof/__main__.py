@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -14,8 +16,11 @@ from redproof.runner import check
 
 
 def guess_command(repo: Path) -> str | None:
-    package = repo / "package.json"
-    if package.exists() and "test" in json.loads(package.read_text(encoding="utf-8")).get("scripts", {}):
+    try:
+        script = json.loads((repo / "package.json").read_text(encoding="utf-8"))["scripts"]["test"]
+    except (OSError, ValueError, LookupError, TypeError):
+        script = ""  # no such file, not valid, or no test script: look for other kinds of project
+    if script and "no test specified" not in script:  # what `npm init` fills in, which always fails
         return "npm test"
     if (repo / "go.mod").exists():
         return "go test ./..."
@@ -23,7 +28,7 @@ def guess_command(repo: Path) -> str | None:
         return "cargo test"
     if any((repo / name).exists() for name in ("pytest.ini", "pyproject.toml", "setup.py", "tests", "conftest.py")) \
             or any(repo.glob("test_*.py")):
-        return "python -m pytest -q"
+        return f"{'python' if shutil.which('python') else 'python3'} -m pytest -q"  # macOS has only python3
     return None
 
 
@@ -54,16 +59,43 @@ def _unknown_code(repo: Path) -> list[str]:
     return [name for name in names if Path(name).suffix in CODE]
 
 
+def _count(text: str) -> int:
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError("must be a whole number, at least 1")
+    return int(text)
+
+
+def _pattern(text: str) -> str:
+    try:
+        re.compile(text)
+    except re.error as problem:
+        raise argparse.ArgumentTypeError(f"not a valid regular expression: {problem}") from None
+    return text
+
+
+def _new_file(text: str) -> Path:
+    """Checked at the start, because finding out after an hour of test runs would lose the result."""
+    if not Path(text).parent.is_dir():
+        raise argparse.ArgumentTypeError(f"there is no folder {Path(text).parent}")
+    return Path(text)
+
+
 def main() -> int:
-    if sys.argv[1:2] == ["audit"]:
-        return audit_main(sys.argv[2:])
+    try:
+        return audit_main(sys.argv[2:]) if sys.argv[1:2] == ["audit"] else check_main()
+    except KeyboardInterrupt:
+        print("redproof: stopped", file=sys.stderr)
+        return 130
+
+
+def check_main() -> int:
     parser = argparse.ArgumentParser(prog="redproof", description=__doc__,
                                      epilog="To check a repository's recent history: redproof audit --help")
     parser.add_argument("--base", help="what to compare with (default: the main branch)")
     parser.add_argument("--head", help="the change (default: your working tree, except untracked files)")
     _shared(parser, max_probes=40)
     parser.add_argument("--format", choices=["text", "markdown", "json"], default="text")
-    parser.add_argument("--output", type=Path, help="also write the markdown report to this file")
+    parser.add_argument("--output", type=_new_file, metavar="FILE", help="also write the markdown report to this file")
     parser.add_argument("--strict", action="store_true", help="exit 1 unless the change is fully proven")
     args = parser.parse_args()
     try:
@@ -79,6 +111,9 @@ def main() -> int:
         print(f"redproof: {problem}", file=sys.stderr)
         return 2
     print({"text": plain, "markdown": markdown, "json": as_json}[args.format](report), end="")
+    if report.verdict == "broken" and args.format != "text":
+        # For the job log, where GitHub hides secrets. It does not do that in comments, so the comment leaves this out.
+        print(report.why, file=sys.stderr)
     if args.output:
         args.output.write_text(markdown(report), encoding="utf-8")
     return int(args.strict and report.verdict not in ("proven", "nothing"))
@@ -90,8 +125,9 @@ def _shared(parser: argparse.ArgumentParser, max_probes: int) -> None:
                         help="a quicker command to try before the full one; {tests} becomes the changed test files, "
                              "as in 'pytest -q {tests}'")
     parser.add_argument("--setup", metavar="COMMAND", help="run once in each temporary copy, such as a build step")
-    parser.add_argument("--max-probes", type=int, default=max_probes, help=f"most pieces to undo (default: {max_probes})")
-    parser.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
+    parser.add_argument("--max-probes", type=_count, default=max_probes, help=f"most pieces to undo (default: {max_probes})")
+    jobs = max(1, min(4, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--jobs", type=_count, default=jobs, help=f"test runs to do side by side (default: {jobs})")
     parser.add_argument("--ignore", metavar="PATTERN", action="append", default=[],
                         help="skip files that match, such as 'src/generated/*' (repeatable)")
 
@@ -99,9 +135,9 @@ def _shared(parser: argparse.ArgumentParser, max_probes: int) -> None:
 def audit_main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="redproof audit", description="Check a repository's recent changes, one by one.")
     parser.add_argument("--head", default="HEAD", help="newest change to look at (default: HEAD)")
-    parser.add_argument("--last", type=int, default=20, help="how many changes to check (default: 20)")
-    parser.add_argument("--match", metavar="REGEX", help="only changes whose title matches, such as '^fix'")
-    parser.add_argument("--json", type=Path, metavar="FILE", help="also save every result to this file")
+    parser.add_argument("--last", type=_count, default=20, help="how many changes to check (default: 20)")
+    parser.add_argument("--match", type=_pattern, metavar="REGEX", help="only changes whose title matches, such as '^fix'")
+    parser.add_argument("--json", type=_new_file, metavar="FILE", help="also save every result to this file")
     _shared(parser, max_probes=15)
     args = parser.parse_args(arguments)
     try:

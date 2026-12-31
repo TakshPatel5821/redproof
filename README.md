@@ -25,7 +25,7 @@ jobs:
   redproof:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0        # it needs the old code too
       # ...install your project here, as in your normal test job...

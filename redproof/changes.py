@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import itertools
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -12,7 +13,8 @@ from pathlib import Path, PurePosixPath
 from redproof.scan import Edit, Piece, apply, scan, swap_tests, without_comments
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
-TEST_NAMES = ["test_*", "*_test.*", "*.test.*", "*.spec.*", "*_spec.*", "*Test.*", "*Tests.*", "conftest.py"]
+TEST_NAMES = ["test_*", "*_test.*", "*.test.*", "*.spec.*", "*_spec.*", "*Test.*", "*Tests.*", "conftest.py",
+              "tests.*", "test.*", "test-*", "*-test.*"]  # Django and Rust; Node's own test runner
 DOCS = re.compile(r".*\.(md|rst|txt|png|jpe?g|gif|svg|ico|pdf)$|(.*/)?(LICENSE|\.gitignore|[^/]*lock[^/]*)$", re.I)
 CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".rb", ".php",
         ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".swift", ".scala", ".vue", ".svelte", ".ex", ".exs"}
@@ -27,10 +29,18 @@ QUIET_CALLS = {"print", "debug", "info", "warn", "warning", "error", "exception"
 WORDS = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"|`[^`]*`|\w+|[^\w\s]")
 SIMPLE = (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Return, ast.Raise, ast.Expr, ast.Delete,
           ast.Assert, ast.Break, ast.Continue)
+# Git sets these for its hooks. They name the user's repository, and win over the folder a command runs in.
+POINTERS = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES"}
 
 
-def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=repo, capture_output=True)
+def detached_env() -> dict[str, str]:
+    """The environment for anything that runs in a copy, so that git there cannot reach the user's repository."""
+    return {name: value for name, value in os.environ.items() if name not in POINTERS}
+
+
+def git(repo: Path, *args: str, env: dict[str, str] | None = None) -> str:
+    done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=repo, capture_output=True, env=env)
     if done.returncode:
         raise RuntimeError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout.decode("utf-8", "surrogateescape")
@@ -119,6 +129,11 @@ def old_tests(file: File) -> str | None:
     return content if content != file.new else None
 
 
+def _lines(text: str) -> list[str]:
+    """Split where git and Python count lines. str.splitlines also splits at page breaks, among others."""
+    return re.findall(r"[^\n]*\n|[^\n]+", text)
+
+
 def _quiet(path: str, text: str) -> set[int]:
     """Lines with only imports, types, comments, or a logging call that spans several lines."""
     if not (found := scan(path, text)):
@@ -133,14 +148,16 @@ def _is_logging(piece: Piece, text: str) -> bool:
 
 def hunks(repo: Path, base: str, head: str, file: File) -> list[Hunk]:
     """The parts of a file that changed, without the ones no test should be expected to notice."""
-    lines, old = (file.new or "").splitlines(keepends=True), (file.old or "").splitlines(keepends=True)
+    lines, old = _lines(file.new or ""), _lines(file.old or "")
     quiet_old, quiet = _quiet(file.path, file.old or ""), _quiet(file.path, file.new or "")
     found = []
 
     def dull(number: int, line: str, hushed: set[int]) -> bool:
         return bool(COMMENT.match(line)) or number in hushed or (not file.python and bool(DULL.match(line)))
 
-    for match in HUNK.finditer(git(repo, "diff", "-U0", "--no-renames", "--no-ext-diff", base, head, "--", file.path)):
+    # The user's own settings, such as color.ui, must not change what git prints here.
+    plain = ["--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--inter-hunk-context=0"]
+    for match in HUNK.finditer(git(repo, "diff", "-U0", *plain, base, head, "--", file.path)):
         old_at, old_n, at, n = (int(g) if g is not None else 1 for g in match.groups())
         before = old[old_at - 1:old_at - 1 + old_n] if old_n else []
         start = at - 1 if n else at  # with nothing added, git names the line before the gap
@@ -170,7 +187,7 @@ def is_trivial(repo: Path, base: str, head: str, file: File) -> bool:
 def probes(repo: Path, base: str, head: str, file: File) -> list[Probe]:
     if file.new is None:
         return [Probe(file.path, 1, "(deleted file)", file.old)]
-    lines = file.new.splitlines(keepends=True)
+    lines = _lines(file.new)
     found: list[Probe] = []
     additions: list[tuple[Hunk, Probe]] = []
     added: set[int] = set()
@@ -315,4 +332,7 @@ def _is_noise(node: ast.stmt) -> bool:
     if isinstance(node.value, ast.Constant):
         return True
     call = node.value.func if isinstance(node.value, ast.Call) else None
-    return getattr(call, "attr", getattr(call, "id", None)) in QUIET_CALLS
+    name = getattr(call, "attr", getattr(call, "id", None))
+    if name == "error":  # argparse's parser.error() stops the program, so it counts only on a logger
+        return isinstance(call, ast.Attribute) and re.search("log|console", ast.unparse(call.value), re.I) is not None
+    return name in QUIET_CALLS

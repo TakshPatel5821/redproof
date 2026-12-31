@@ -316,12 +316,12 @@ def test_quick_command_leaves_out_test_files_that_cannot_run_here(repo):
     repo.commit(shop_dot_py=FIXED, tests__unit__test_shop_dot_py=BULK, tests__live__test_api_dot_py="import missing_service\n")
     seen = []
     execute = Copies._execute
-    Copies._execute = lambda self, copy, command, timeout: seen.append(command) or execute(self, copy, command, timeout)
+    Copies._execute = lambda self, copy, command, *rest: seen.append(command) or execute(self, copy, command, *rest)
     try:
         assert repo.check(full + " tests/unit", first=full + " {tests}").verdict == "proven"
     finally:
         Copies._execute = execute
-    assert seen[-1].endswith("no:cacheprovider tests/unit/test_shop.py -x")
+    assert seen[-1].endswith("no:cacheprovider tests/unit/test_shop.py")
 
 
 @pytest.mark.parametrize("command, code, output, expected", [
@@ -347,17 +347,27 @@ def test_audit_checks_each_recent_change(repo):
 @pytest.mark.parametrize("path, expected", [
     ("tests/helpers/data.json", True), ("src/a.test.ts", True), ("pkg/a_test.go", True), ("test_a.py", True),
     ("e2e/login.ts", True), ("src/e2e.ts", False),
-    ("src/contest.py", False), ("src/latest/a.py", False)])
+    ("shop/tests.py", True), ("src/parser/tests.rs", True), ("test.js", True), ("test-server.mjs", True), ("a-test.js", True),
+    ("src/contest.py", False), ("src/latest/a.py", False), ("src/protest.go", False), ("src/latest.js", False)])
 def test_test_files_are_recognised(path, expected):
     assert is_test(path) is expected
 
 
 @pytest.mark.parametrize("name, content, expected", [
     ("test_a.py", "", "python -m pytest -q"), ("go.mod", "", "go test ./..."), ("Cargo.toml", "", "cargo test"),
-    ("package.json", '{"scripts": {"test": "vitest"}}', "npm test"), ("package.json", "{}", None)])
-def test_guessing_the_test_command(tmp_path, name, content, expected):
+    ("package.json", '{"scripts": {"test": "vitest"}}', "npm test"), ("package.json", "{}", None),
+    ("package.json", "{not json", None), ("package.json", '{"scripts": null}', None), ("package.json", "[]", None),
+    ("package.json", '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}', None)])
+def test_guessing_the_test_command(tmp_path, monkeypatch, name, content, expected):
+    monkeypatch.setattr("shutil.which", lambda name: name)
     (tmp_path / name).write_text(content)
     assert guess_command(tmp_path) == expected
+
+
+def test_guessing_the_test_command_where_there_is_only_python3(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None if name == "python" else name)
+    (tmp_path / "test_a.py").write_text("")
+    assert guess_command(tmp_path) == "python3 -m pytest -q"
 
 
 def test_reports_survive_odd_code(repo):
