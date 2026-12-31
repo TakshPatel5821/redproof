@@ -180,6 +180,12 @@ def test_a_good_count_is_used(repo):
     assert "1 of 1 noticed (1 more not checked)" in done.stdout, done.stdout + done.stderr
 
 
+def test_a_good_pattern_is_used(untested):
+    for pattern, count in (("^x", 1), ("^fix", 0)):
+        done = redproof(untested.path, "audit", "--match", pattern, "--test", "true")
+        assert f"# {count} changes checked" in done.stdout, done.stdout + done.stderr
+
+
 def test_the_log_says_why_the_tests_fail_but_the_comment_does_not(repo):
     """GitHub hides secrets in the log, not in comments."""
     repo.commit(shop_dot_py=OLD)
@@ -189,3 +195,5 @@ def test_the_log_says_why_the_tests_fail_but_the_comment_does_not(repo):
     assert "the reason" in done.stderr and "the reason" not in done.stdout
     done = redproof(repo.path, *arguments)
     assert "the reason" in done.stdout and done.stderr == ""  # said once is enough
+    done = redproof(repo.path, "--base", "HEAD~1", "--test", "true", "--format", "markdown")
+    assert "Not proven" in done.stdout and done.stderr == ""  # nothing failed, so there is nothing to explain
