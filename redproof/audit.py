@@ -22,7 +22,7 @@ class Change:
 
 def recent(repo: Path, head: str, last: int, match: str | None) -> list[tuple[str, str, str]]:
     """(commit, date, title), newest first. A merge counts as one change, like a squashed pull request."""
-    log = git(repo, "log", "--first-parent", "--format=%H%x09%as%x09%s", head)
+    log = git(repo, "log", "--first-parent", "--no-show-signature", "--no-color", "--format=%H%x09%as%x09%s", head)
     rows = [tuple(line.split("\t", 2)) for line in log.splitlines()]
     rows = [row for row in rows if not match or re.search(match, row[2], re.I)]
     return rows[:last]  # type: ignore[return-value]
